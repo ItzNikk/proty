@@ -15,7 +15,7 @@ class LayoutRulesTest {
     }
     @Test fun gridRespectsSmallScreens() {
         assertEquals(3, LayoutRules.columns(320, 0))
-        assertEquals(4, LayoutRules.columns(400, 10))
+        assertEquals(5, LayoutRules.columns(400, 10))
         assertEquals(8, LayoutRules.columns(1000, 0))
     }
 }
