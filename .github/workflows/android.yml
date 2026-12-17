@@ -86,13 +86,27 @@ jobs:
         shell: bash
         run: |
           tag="build-${GITHUB_RUN_NUMBER}-${GITHUB_SHA:0:7}"
-          if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" dist/* --clobber
-          elif [[ "${{ steps.signing.outputs.signed }}" == "true" ]]; then
-            gh release create "$tag" dist/* --target "$GITHUB_SHA" --title "Proty 0.1.${GITHUB_RUN_NUMBER}" --generate-notes
-          else
-            gh release create "$tag" dist/* --target "$GITHUB_SHA" --title "Proty Preview 0.1.${GITHUB_RUN_NUMBER}" --prerelease --notes "Development APK. Preview uses the runner's debug signing key; an existing preview may require uninstalling before updating. Set production signing secrets for seamless updates."
+          # Push an explicit commit tag before release creation to avoid server-side tag creation failures.
+          if ! git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1; then
+            git tag "$tag" "$GITHUB_SHA"
+            git push origin "refs/tags/$tag"
           fi
+          for attempt in 1 2 3 4; do
+            if ! gh release view "$tag" >/dev/null 2>&1; then
+              if [[ "${{ steps.signing.outputs.signed }}" == "true" ]]; then
+                gh release create "$tag" --verify-tag --title "Proty 0.1.${GITHUB_RUN_NUMBER}" --generate-notes || true
+              else
+                gh release create "$tag" --verify-tag --title "Proty Preview 0.1.${GITHUB_RUN_NUMBER}" --prerelease --notes "Development APK. Preview uses the runner's debug signing key; an existing preview may require uninstalling before updating. Set production signing secrets for seamless updates." || true
+              fi
+            fi
+            if gh release upload "$tag" dist/* --clobber; then
+              exit 0
+            fi
+            echo "::warning::Release upload attempt $attempt failed; retrying."
+            sleep "$((attempt * 5))"
+          done
+          echo "::error::GitHub release publication failed; APK is still available from the workflow artifact."
+          exit 1
       - name: Remove temporary keystore
         if: always()
         run: rm -f "$RUNNER_TEMP/proty-release.jks"
